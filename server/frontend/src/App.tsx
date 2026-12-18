@@ -4,6 +4,7 @@ import { AuthorizePage } from "./AuthorizePage";
 import {
   accountLogout,
   createClient,
+  deleteClient,
   fetchMe,
   fetchOpenIdConfig,
   listClients,
@@ -11,6 +12,7 @@ import {
   type OAuthClientItem,
   type OpenIdConfig,
   registerUser,
+  updateClientRedirectUris,
 } from "./api";
 
 interface NoticeState {
@@ -38,6 +40,8 @@ function AdminPortal() {
   const [createdClient, setCreatedClient] = useState<OAuthClientItem | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
+  const [editingRedirectUris, setEditingRedirectUris] = useState("");
 
   // Initial setup form
   const [setupUsername, setSetupUsername] = useState("");
@@ -187,6 +191,84 @@ function AdminPortal() {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "クライアントの登録に失敗しました";
       setNotice({ kind: "error", title: "クライアント登録エラー", body: message });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function startEditingClient(client: OAuthClientItem) {
+    setEditingClientId(client.id);
+    setEditingRedirectUris(client.redirect_uris.join("\n"));
+    setNotice(null);
+  }
+
+  async function handleSaveClientUris(client: OAuthClientItem) {
+    if (busyAction) return;
+    const uris = editingRedirectUris
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (uris.length === 0) {
+      setNotice({
+        kind: "error",
+        title: "入力エラー",
+        body: "1つ以上の有効な Redirect URI を入力してください。",
+      });
+      return;
+    }
+
+    setBusyAction(`update_client_${client.id}`);
+    setNotice(null);
+    try {
+      const updated = await updateClientRedirectUris(client.id, uris);
+      setClients((prev) => prev.map((item) => (item.id === client.id ? updated : item)));
+      if (createdClient?.id === client.id) {
+        setCreatedClient({ ...createdClient, redirect_uris: updated.redirect_uris });
+      }
+      setEditingClientId(null);
+      setEditingRedirectUris("");
+      setNotice({
+        kind: "success",
+        title: "Redirect URI を更新しました",
+        body: `クライアント「${client.name}」の Redirect URI を保存しました。`,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Redirect URI の更新に失敗しました";
+      setNotice({ kind: "error", title: "更新エラー", body: message });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleDeleteClient(client: OAuthClientItem) {
+    if (busyAction) return;
+    if (
+      !window.confirm(
+        `クライアント「${client.name}」を削除しますか？\n関連する同意情報やリフレッシュトークンも削除されます。`,
+      )
+    ) {
+      return;
+    }
+
+    setBusyAction(`delete_client_${client.id}`);
+    setNotice(null);
+    try {
+      await deleteClient(client.id);
+      setClients((prev) => prev.filter((item) => item.id !== client.id));
+      if (createdClient?.id === client.id) {
+        setCreatedClient(null);
+      }
+      if (editingClientId === client.id) {
+        setEditingClientId(null);
+      }
+      setNotice({
+        kind: "info",
+        title: "クライアントを削除しました",
+        body: `クライアント「${client.name}」を削除しました。`,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "クライアントの削除に失敗しました";
+      setNotice({ kind: "error", title: "削除エラー", body: message });
     } finally {
       setBusyAction(null);
     }
@@ -465,22 +547,77 @@ function AdminPortal() {
                       <li key={c.id} className="dads-client-item">
                         <div className="dads-client-item__head">
                           <span className="dads-client-item__name">{c.name}</span>
-                          <button
-                            type="button"
-                            className="dads-btn dads-btn--secondary dads-btn--sm"
-                            onClick={() => copyText(c.id, "client_id")}
-                          >
-                            ID をコピー
-                          </button>
+                          <div className="dads-btn-group">
+                            <button
+                              type="button"
+                              className="dads-btn dads-btn--secondary dads-btn--sm"
+                              onClick={() => copyText(c.id, "client_id")}
+                            >
+                              ID をコピー
+                            </button>
+                            <button
+                              type="button"
+                              className="dads-btn dads-btn--secondary dads-btn--sm"
+                              onClick={() =>
+                                editingClientId === c.id
+                                  ? setEditingClientId(null)
+                                  : startEditingClient(c)
+                              }
+                            >
+                              {editingClientId === c.id ? "編集を閉じる" : "URL 編集"}
+                            </button>
+                            <button
+                              type="button"
+                              className="dads-btn dads-btn--secondary dads-btn--sm"
+                              onClick={() => void handleDeleteClient(c)}
+                              aria-busy={busyAction === `delete_client_${c.id}`}
+                            >
+                              {busyAction === `delete_client_${c.id}` ? "削除中..." : "削除"}
+                            </button>
+                          </div>
                         </div>
                         <div className="dads-subtext">
                           client_id: <span className="dads-mono">{c.id}</span>
                         </div>
-                        <ul className="dads-uri-list">
-                          {c.redirect_uris.map((uri) => (
-                            <li key={uri}>{uri}</li>
-                          ))}
-                        </ul>
+                        {editingClientId === c.id ? (
+                          <div className="dads-form" style={{ marginTop: 12 }}>
+                            <div className="dads-field">
+                              <label className="dads-label" htmlFor={`edit-uris-${c.id}`}>
+                                Redirect URIs（1行につき1つ）
+                              </label>
+                              <textarea
+                                id={`edit-uris-${c.id}`}
+                                className="dads-textarea"
+                                rows={3}
+                                value={editingRedirectUris}
+                                onChange={(e) => setEditingRedirectUris(e.target.value)}
+                              />
+                            </div>
+                            <div className="dads-btn-group">
+                              <button
+                                type="button"
+                                className="dads-btn dads-btn--secondary dads-btn--sm"
+                                onClick={() => setEditingClientId(null)}
+                              >
+                                キャンセル
+                              </button>
+                              <button
+                                type="button"
+                                className="dads-btn dads-btn--primary dads-btn--sm"
+                                onClick={() => void handleSaveClientUris(c)}
+                                aria-busy={busyAction === `update_client_${c.id}`}
+                              >
+                                {busyAction === `update_client_${c.id}` ? "保存中..." : "保存"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <ul className="dads-uri-list">
+                            {c.redirect_uris.map((uri) => (
+                              <li key={uri}>{uri}</li>
+                            ))}
+                          </ul>
+                        )}
                       </li>
                     ))}
                   </ul>

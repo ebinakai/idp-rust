@@ -108,6 +108,47 @@ impl DbClient {
             .collect())
     }
 
+    pub async fn delete_oauth_client(&self, client_id: &str) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("DELETE FROM oauth_clients WHERE id = ?")
+            .bind(client_id)
+            .execute(&self.pool)
+            .await?;
+
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn update_oauth_client_redirect_uris(
+        &self,
+        client_id: &str,
+        redirect_uris: &[String],
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM oauth_clients WHERE id = ?")
+            .bind(client_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+        if exists.is_none() {
+            return Ok(false);
+        }
+
+        sqlx::query("DELETE FROM oauth_client_redirect_uris WHERE client_id = ?")
+            .bind(client_id)
+            .execute(&mut *tx)
+            .await?;
+
+        for uri in redirect_uris {
+            sqlx::query("INSERT INTO oauth_client_redirect_uris (client_id, uri) VALUES (?, ?)")
+                .bind(client_id)
+                .bind(uri)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub async fn create_user(&self, user: &User) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO users (id, username, password_hash, is_admin) VALUES (?, ?, ?, ?)",

@@ -101,6 +101,23 @@ export function createClient(req: CreateClientReq): Promise<OAuthClientItem> {
   });
 }
 
+export function updateClientRedirectUris(
+  id: string,
+  redirectUris: string[],
+): Promise<OAuthClientItem> {
+  return requestJson<OAuthClientItem>(`/api/admin/clients/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ redirect_uris: redirectUris }),
+  });
+}
+
+export function deleteClient(id: string): Promise<void> {
+  return requestJson<void>(`/api/admin/clients/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 export function registerUser(username: string, password: string, isAdmin = false): Promise<void> {
   return requestJson<void>("/register", {
     method: "POST",

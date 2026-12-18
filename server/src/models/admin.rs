@@ -8,6 +8,11 @@ pub struct CreateClientReq {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct UpdateClientRedirectUrisReq {
+    pub redirect_uris: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct ClientRes {
     pub id: String,
     pub name: String,

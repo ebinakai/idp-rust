@@ -139,6 +139,11 @@ async fn main() {
             "/api/admin/clients",
             get(handlers::list_clients).post(handlers::create_client),
         )
+        .route(
+            "/api/admin/clients/{id}",
+            axum::routing::patch(handlers::update_client_redirect_uris)
+                .delete(handlers::delete_client),
+        )
         .route("/api/me", get(handlers::get_me))
         .route("/api/me/login", post(handlers::account_login))
         .route("/api/me/logout", post(handlers::account_logout))

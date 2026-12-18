@@ -1,9 +1,13 @@
 use crate::{
     error::AppError,
     handlers::require_admin,
-    models::{AppState, ClientRes, CreateClientReq},
+    models::{AppState, ClientRes, CreateClientReq, UpdateClientRedirectUrisReq},
 };
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path as AxumPath, State},
+    http::StatusCode,
+};
 use db_client::OAuthClient;
 use rand::distr::{Alphanumeric, SampleString};
 use tower_sessions::Session;
@@ -90,4 +94,73 @@ pub async fn create_client(
             client_secret: plain_secret,
         }),
     ))
+}
+
+pub async fn update_client_redirect_uris(
+    State(state): State<AppState>,
+    session: Session,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<UpdateClientRedirectUrisReq>,
+) -> Result<Json<ClientRes>, AppError> {
+    require_admin(&state, &session).await?;
+
+    let redirect_uris: Vec<String> = req
+        .redirect_uris
+        .into_iter()
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty())
+        .collect();
+    if redirect_uris.is_empty() {
+        return Err(AppError::invalid_request(
+            "1つ以上の有効なredirect_uriが必要です",
+        ));
+    }
+
+    let updated = state
+        .db
+        .update_oauth_client_redirect_uris(&id, &redirect_uris)
+        .await
+        .map_err(AppError::internal)?;
+
+    if !updated {
+        return Err(AppError::not_found(
+            "指定されたクライアントが見つかりません",
+        ));
+    }
+
+    let client = state
+        .db
+        .get_oauth_client(&id)
+        .await
+        .map_err(AppError::internal)?
+        .ok_or_else(|| AppError::not_found("指定されたクライアントが見つかりません"))?;
+
+    Ok(Json(ClientRes {
+        id: client.id,
+        name: client.name,
+        redirect_uris: client.redirect_uris,
+        client_secret: None,
+    }))
+}
+
+pub async fn delete_client(
+    State(state): State<AppState>,
+    session: Session,
+    AxumPath(id): AxumPath<String>,
+) -> Result<StatusCode, AppError> {
+    require_admin(&state, &session).await?;
+
+    let deleted = state
+        .db
+        .delete_oauth_client(&id)
+        .await
+        .map_err(AppError::internal)?;
+
+    if !deleted {
+        return Err(AppError::not_found(
+            "指定されたクライアントが見つかりません",
+        ));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
