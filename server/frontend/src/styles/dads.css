@@ -600,12 +600,32 @@ body {
     width: 100%;
   }
 
+  .dads-client-item {
+    padding: 12px;
+  }
+
   .dads-client-item__head {
     flex-direction: column;
     align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 6px;
   }
 
-  .dads-client-item__head .dads-btn--sm {
+  .dads-client-item__head .dads-btn-group,
+  .dads-client-item .dads-form .dads-btn-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
     width: 100%;
+  }
+
+  .dads-client-item__head .dads-btn--sm,
+  .dads-client-item .dads-form .dads-btn--sm {
+    width: auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 13px;
   }
 }
